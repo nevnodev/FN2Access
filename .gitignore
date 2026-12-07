@@ -1,0 +1,9 @@
+build/
+logs/
+*.log
+*.obj
+*.dll
+*.lib
+*.iso
+*.xbe
+fn2-access-debug.txt

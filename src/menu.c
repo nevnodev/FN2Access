@@ -30,6 +30,27 @@ static int g_items_n;
 static ULONGLONG g_quiet_at;  // finish the batch at this time unless more text arrives
 static ULONGLONG g_give_up;   // finish the batch at this time regardless
 static int g_screen_spoken;
+// screens whose highlighted row only shows as its description (My Gym): description id -> row label id
+static const struct {
+    const char* screen;
+    const char* desc;
+    const char* label;
+} kDescRows[] = {
+    {"MYGYM", "$4818", "$4805"},  // weight lifting
+    {"MYGYM", "$4819", "$4804"},  // heavy bag
+    {"MYGYM", "$4820", "$4803"},  // combo dummy
+    {"MYGYM", "$4821", "$4814"},  // sparring
+};
+static char g_screen_id[32];
+static int g_desc_screen;  // the open screen is one of kDescRows': its first row waits for the description
+#define MAX_SCR_IDS 48
+static char g_scr_id[MAX_SCR_IDS][16], g_scr_text[MAX_SCR_IDS][MAX_TEXT];
+static int g_scr_ids_n;
+static const char* ScrText(const char* id) {
+    for (int i = g_scr_ids_n - 1; i >= 0; i--)
+        if (!lstrcmpA(g_scr_id[i], id)) return g_scr_text[i];
+    return 0;
+}
 
 static const struct {
     const char* id;
@@ -141,6 +162,12 @@ static int InMove(const char* t) {
 }
 
 // the row a cursor move reached: the redrawn label that isn't the last announced one, with the value drawn before it
+// a description line rather than a row: ends like a sentence and is longer than any row label
+static int IsSentence(const char* t) {
+    int n = lstrlenA(t);
+    return n > 16 && (t[n - 1] == '.' || t[n - 1] == '!' || t[n - 1] == '?');
+}
+
 static void FinishMove(char* say, int cap) {
     // popup buttons redraw top to bottom: up reaches the top one, down the bottom one
     if (g_popup && g_items_n == 2 && IsLabel(g_items[0]) && IsLabel(g_items[1]) && g_vdir) {
@@ -169,16 +196,24 @@ static void FinishMove(char* say, int cap) {
     } else {
         g_move_n = 0;
     }
-    int pick = -1, any_label = 0;
-    for (int i = 0; i < g_items_n; i++)
-        if (IsLabel(g_items[i])) any_label = 1;
+    int pick = -1, any_label = 0, sentence = -1;
+    for (int i = 0; i < g_items_n; i++) {
+        if (IsSentence(g_items[i])) {
+            if (sentence < 0) sentence = i;
+        } else if (IsLabel(g_items[i])) {
+            any_label = 1;
+        }
+    }
+    // a row's description (a sentence, like My Gym's "PRACTICE YOUR INDIVIDUAL ARM LIFTS.") is never the row
     for (int i = 0; i < g_items_n && pick < 0; i++)
-        if ((!any_label || IsLabel(g_items[i])) && lstrcmpA(g_items[i], g_focus)) pick = i;
+        if ((!any_label || IsLabel(g_items[i])) && !(any_label && IsSentence(g_items[i])) && lstrcmpA(g_items[i], g_focus))
+            pick = i;
     if (pick < 0 && g_items_n) pick = g_items_n - 1;
     if (pick < 0) return;
     Copy(g_focus, g_items[pick]);
     Append(say, cap, "", g_items[pick]);
-    if (any_label && pick > 0 && !IsLabel(g_items[pick - 1])) Append(say, cap, ", ", g_items[pick - 1]);
+    if (any_label && sentence >= 0 && sentence != pick) Append(say, cap, ", ", g_items[sentence]);
+    else if (any_label && pick > 0 && !IsLabel(g_items[pick - 1])) Append(say, cap, ", ", g_items[pick - 1]);
 }
 
 // a value changed: the redrawn texts that aren't labels
@@ -343,7 +378,24 @@ static void FinishBatch(char* say, int cap) {
     }
     switch (g_batch) {
         case BATCH_SCREEN:
-            if (!g_screen_spoken)
+            if (g_desc_screen) {
+                // the last description drawn is the highlighted row's
+                const char *label = 0, *desc = 0;
+                for (int i = g_scr_ids_n - 1; i >= 0 && !label; i--)
+                    for (int k = 0; k < (int)(sizeof kDescRows / sizeof kDescRows[0]); k++)
+                        if (!lstrcmpA(kDescRows[k].screen, g_screen_id) && !lstrcmpA(kDescRows[k].desc, g_scr_id[i]) &&
+                            ScrText(kDescRows[k].label)) {
+                            label = ScrText(kDescRows[k].label);
+                            desc = g_scr_text[i];
+                        }
+                Copy(say, g_title);
+                if (label) {
+                    Append(say, cap, ". ", label);
+                    Append(say, cap, ", ", desc);
+                    Copy(g_focus, label);
+                }
+                g_screen_spoken = 1;
+            } else if (!g_screen_spoken)
                 Copy(say, g_title);
             else if (g_scr_last_rep && lstrcmpA(g_scr_last, g_focus)) {
                 // the first row was announced, but the game highlights another one (settings start on DIFFICULTY)
@@ -384,6 +436,11 @@ void MenuOnCommand(const char* cmd) {
         StartBatch(BATCH_SCREEN, 6000, say, sizeof(say));  // ends 400 ms after the last label
         Copy(g_title, name ? name : id);
         g_focus[0] = 0;
+        lstrcpynA(g_screen_id, id, sizeof g_screen_id);
+        g_desc_screen = 0;
+        for (int k = 0; k < (int)(sizeof kDescRows / sizeof kDescRows[0]); k++)
+            if (!lstrcmpA(kDescRows[k].screen, id)) g_desc_screen = 1;
+        g_scr_ids_n = 0;
         g_labels_n = 0;
         g_screen_spoken = 0;
         g_last_loose[0] = 0;
@@ -441,6 +498,8 @@ void MenuOnText(const char* id, const char* text_in) {
     }
     LeaveCriticalSection(&g_lock);
     if (IsHintId(id) || !text[0] || digits) return;
+    // the corner pad's "CONFIG" label, drawn on many screens (My Gym, loading) without a number: not an item
+    if (picker != PICK_CORNER && !lstrcmpA(id, "$814")) return;
     if (!HasDollar(id) && !picker) return;
     char say[MAX_TEXT * 3];
     say[0] = 0;
@@ -460,8 +519,13 @@ void MenuOnText(const char* id, const char* text_in) {
         Copy(g_scr_prev, g_scr_last);
         Copy(g_scr_last, text);
         AddLabel(text);
+        if (g_scr_ids_n < MAX_SCR_IDS) {
+            lstrcpynA(g_scr_id[g_scr_ids_n], id, sizeof g_scr_id[0]);
+            Copy(g_scr_text[g_scr_ids_n], text);
+            g_scr_ids_n++;
+        }
         // the first item is the focused one: say it with the title right away (skipping a header that repeats it)
-        if (!g_screen_spoken && lstrcmpiA(text, g_title)) {
+        if (!g_screen_spoken && !g_desc_screen && lstrcmpiA(text, g_title)) {
             wsprintfA(say, "%s. %s", g_title, text);
             Copy(g_focus, text);
             g_screen_spoken = 1;

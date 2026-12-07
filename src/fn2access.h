@@ -24,6 +24,10 @@ void LogF(const char* fmt, ...);
 void LogRaw(const char* s);
 void* HookInstall(void* target, void* detour, const char* label);
 void LoggingHooksInstall(HMODULE game, int verbose);
+void SoundHooksInstall(HMODULE game);  // sound.c
+void SoundTick(void);
+void TrainingScore(char* out, int cap);
+void TraceInstall(HMODULE game, const WCHAR* cfg);  // trace.c
 
 // speech.c
 void SpeechInit(void);

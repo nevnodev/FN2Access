@@ -113,6 +113,11 @@ static DWORD WINAPI Watcher(void* unused) {
     flag[n] = 0;
     lstrcatW(flag, L"fn2-access-debug.txt");
     LoggingHooksInstall(game, GetFileAttributesW(flag) != INVALID_FILE_ATTRIBUTES);
+    SoundHooksInstall(game);
+    // the call tracer only when fn2-access-trace.txt is next to the game (see trace.c)
+    flag[n] = 0;
+    lstrcatW(flag, L"fn2-access-trace.txt");
+    if (GetFileAttributesW(flag) != INVALID_FILE_ATTRIBUTES) TraceInstall(game, flag);
 
     // Ctrl+Shift+M drops a numbered marker in the log, to line up the log with what you did.
     // Ctrl+Shift+R says the last announcement again.
@@ -127,6 +132,7 @@ static DWORD WINAPI Watcher(void* unused) {
         m_down = m_now;
         r_down = r_now;
         MenuTick();
+        SoundTick();
         Sleep(30);
     }
 }

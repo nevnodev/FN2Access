@@ -47,6 +47,11 @@ static const Target kTargets[] = {
     {0x0E0100, "SetText", FLAG_SETTEXT},
     {0x0ED260, "ItemCtor", FLAG_ITEMCTOR},
     {0x0ED240, "ItemDtor", FLAG_ITEMDTOR},
+    // popups built by game code (same menu base class, vtable 0x2F6248): the towel question, a training game's end
+    // ("LEAVE GAME?" EXIT / PLAY AGAIN). Arguments: owner, title id, button ids, count, ...; highlighted row at +0x68
+    {0x0F2860, "PopupCtor", FLAG_ITEMCTOR},
+    {0x0F2940, "PopupCtor2", FLAG_ITEMCTOR},
+    {0x0F20C0, "PopupDtor", FLAG_ITEMDTOR},
     {0x0ECCD0, "ItemButton", FLAG_ITEMMETHOD},
     {0x0ED160, "ItemNotify", FLAG_ITEMMETHOD},
     {0x100400, "Item04", FLAG_ITEMMETHOD},
@@ -387,6 +392,14 @@ static void Game(int i, X86Regs* ctx, uint8_t* base) {
         wsprintfA(line, "GETSTR id=%u (%X)", a3, a3);
         GameLine(i, line);
         if (a3 == 0x104) MenuOnGameTitle("Game paused");
+        // popup questions (their buttons are rows of the popup object, see PopupCtor)
+        if (a3 == 269) {
+            char t[128], score[48];
+            TrainingScore(score, sizeof score);
+            wsprintfA(t, "%s%sLeave game?", score, score[0] ? ". " : "");
+            MenuOnGameTitle(t);
+        }
+        if (a3 == 261) MenuOnGameTitle("Quit training? Ending this training session will lose all progress");
         return;
     }
     // an item method: only calls on a known item are of interest

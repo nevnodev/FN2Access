@@ -15,24 +15,37 @@ code: delete `version.dll` and the game is exactly as before. It contains no gam
 - Corner select: the side ("Blue corner", "Not playing", "Red corner") and the controller profile.
 - Boxer select: the weight class and the boxer. Venue select: the venue.
 - The in-fight pause menu: "Game paused" with the highlighted row, then each row as you move.
+- My Gym training:
+  - Heavy bag: a high tone when the head lights up, a low tone for the body (an octave down), and a soft lower tone
+    when the light goes out and it's time to rest. The game's own light tone is replaced.
+  - Combo dummy: while a combo is shown, each target gets a tone, high for the head and low for the body, panned to
+    the side of the hand to throw it with.
+  - The instructions before a session, the score after the heavy bag (and the combo dummy), and the end and "throw
+    in the towel" popups.
 
 Keys: **Ctrl+Shift+R** repeats the last announcement. **Ctrl+Shift+M** writes a numbered marker in the log, handy
 for reporting something that wasn't read correctly.
 
-Not read yet: what each controller profile's buttons do, slider levels, Create Champ, and the cutman minigame.
+Not read yet: what each controller profile's buttons do, slider levels, the pause menu's settings, Create Champ, weight
+lifting, sparring, and the cutman minigame.
 
 ## Install
 
 1. Have the recomp working (`FightNight2.exe` and its first start finished).
-2. Download `version.dll` from the [releases](../../releases) and put it in the folder with `FightNight2.exe`.
-3. For NVDA: copy `nvdaControllerClient64.dll` into the same folder. It comes with NV Access's controller client,
-   downloadable from [NV Access](https://www.nvaccess.org/files/nvda/releases/) (the `nvda_*_controllerClient.zip` of
-   any recent release, the `x64` copy). Without it, or when NVDA isn't running, the Windows SAPI voice speaks instead.
+2. Download the zip from the [releases](../../releases) and copy `version.dll` and `nvdaControllerClient64.dll`
+   into the folder with `FightNight2.exe`.
 
-To remove it, delete `version.dll`.
+With NVDA running the menus are spoken through NVDA; otherwise the Windows SAPI voice speaks instead. To remove it,
+delete both files.
+
+`nvdaControllerClient64.dll` in the zip is NV Access's [NVDA Controller Client](https://github.com/nvaccess/nvda)
+(the signed x64 `nvdaControllerClient.dll` from NVDA's `nvda_*_controllerClient.zip`, renamed and otherwise
+unchanged). It is licensed under the GNU LGPL 2.1, included in the zip.
 
 Logs go to `logs\fn2-access.log` next to the game. An empty `fn2-access-debug.txt` next to `FightNight2.exe` turns on
-full logging of the menu functions, which makes the menus slow: only for tracking down a problem.
+full logging of the menu functions, which makes the menus slow: only for tracking down a problem. An empty
+`fn2-access-trace.txt` turns on a call tracer for every game function (also slow), used to find what a screen or
+minigame does.
 
 Tested with the EU (En, Fr, De) disc on recomp v1.0. The add-on finds the game's functions by their addresses in
 that version, so other discs or builds may need changes.
@@ -65,5 +78,5 @@ libraries. No Visual C++ or C runtime is needed. The output is `build\version.dl
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Fight Night Round 2 is © its respective rights holders; this project is unofficial and
+MIT, see [LICENSE](LICENSE). The NVDA Controller Client bundled in releases is LGPL 2.1, © NV Access. Fight Night Round 2 is © its respective rights holders; this project is unofficial and
 not affiliated with them.

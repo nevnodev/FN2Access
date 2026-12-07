@@ -29,7 +29,7 @@ foreach ($src in Get-ChildItem (Join-Path $root 'src') -Filter *.c) {
 }
 
 & $lld /nologo /dll /entry:DllMain /nodefaultlib /machine:x64 /subsystem:windows `
-    "/def:$(Join-Path $root 'src\version.def')" "/libpath:$lib" kernel32.lib user32.lib ole32.lib sapi.lib `
+    "/def:$(Join-Path $root 'src\version.def')" "/libpath:$lib" kernel32.lib user32.lib ole32.lib sapi.lib winmm.lib `
     "/out:$(Join-Path $out 'version.dll')" @objs
 if ($LASTEXITCODE) { throw 'link failed' }
 Write-Host "built $(Join-Path $out 'version.dll')"

@@ -15,6 +15,7 @@ typedef struct {
 
 static uint8_t* g_block;  // executable memory within +-2 GB of the game DLL
 static size_t g_used, g_size;
+int g_hook_quiet;  // set by the tracer: no log line per refused prologue (and no logging while threads are suspended)
 
 static uint8_t* AllocNear(uint8_t* near_addr, size_t size) {
     SYSTEM_INFO si;
@@ -89,7 +90,7 @@ static void WriteAbsJmp(uint8_t* at, const void* to) {
 void* HookInstall(void* target_v, void* detour, const char* label) {
     uint8_t* target = (uint8_t*)target_v;
     if (!g_block) {
-        g_size = 64 * 1024;
+        g_size = 4 * 1024 * 1024;  // room for the tracer's thousands of hooks
         g_block = AllocNear(target, g_size);
         if (!g_block) {
             LogF("hook: no executable memory near the game code, nothing hooked");
@@ -97,7 +98,7 @@ void* HookInstall(void* target_v, void* detour, const char* label) {
         }
     }
     if (g_used + 64 > g_size) {
-        LogF("hook: out of trampoline space at %s", label);
+        if (!g_hook_quiet) LogF("hook: out of trampoline space at %s", label);
         return 0;
     }
     uint8_t* tramp = g_block + g_used;
@@ -113,13 +114,13 @@ void* HookInstall(void* target_v, void* detour, const char* label) {
         while (stolen < 5) {
             int len = InsnLen(target + stolen);
             if (!len) {
-                LogF("hook: %s not hooked, unknown prologue byte %02X at +%d", label, target[stolen], stolen);
+                if (!g_hook_quiet) LogF("hook: %s not hooked, unknown prologue byte %02X at +%d", label, target[stolen], stolen);
                 return 0;
             }
             stolen += len;
         }
         if (stolen > 24) {
-            LogF("hook: %s not hooked, prologue too long", label);
+            if (!g_hook_quiet) LogF("hook: %s not hooked, prologue too long", label);
             return 0;
         }
         CopyBytes(tramp, target, stolen);
@@ -131,7 +132,7 @@ void* HookInstall(void* target_v, void* detour, const char* label) {
     // patch the first 8 bytes in one aligned store when possible, so no thread sees half a jmp
     DWORD old;
     if (!VirtualProtect(target, 16, PAGE_EXECUTE_READWRITE, &old)) {
-        LogF("hook: %s VirtualProtect failed", label);
+        if (!g_hook_quiet) LogF("hook: %s VirtualProtect failed", label);
         return 0;
     }
     uint8_t patch[8];

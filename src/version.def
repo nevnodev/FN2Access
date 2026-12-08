@@ -17,3 +17,4 @@ EXPORTS
     VerLanguageNameW=stub_VerLanguageNameW
     VerQueryValueA=stub_VerQueryValueA
     VerQueryValueW=stub_VerQueryValueW
+    fn2access_Speak

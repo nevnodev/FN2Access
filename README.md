@@ -22,12 +22,26 @@ code: delete `version.dll` and the game is exactly as before. It contains no gam
     the side of the hand to throw it with.
   - The instructions before a session, the score after the heavy bag (and the combo dummy), and the end and "throw
     in the towel" popups.
+- The cutman minigame between rounds: which area is cut or swollen, and how much work it still needs (still being
+  checked in play).
+- The on-screen keyboard: the key you move to, and each letter typed or deleted. When the game itself speaks a typed
+  letter (the fork's PC keyboard typing), it isn't read twice.
+- Create Champ: each row with its value and description, including height, physique, hair and the ratings screen with
+  the points left.
+- Career: Career Central (starting on Schedule), the schedule with your account balance, the fight's pay and the
+  opponent, and the rewards screens.
+- Yes/no popups in the right order, with the question, and "X selected" as you move.
+- EA Trax: each song with its ON or OFF. Help screens.
+- The pause menu's settings with their values, the Select Controller screen ("Player 1, CONFIG: 1"), and after a fight
+  the judges' scores and fight totals headings (the numbers in those tables are still read in a rough order).
+- `fn2access_Speak` is exported for the recomp itself, so the fork's settings window (Ctrl+F1) can speak through the
+  same voice.
 
 Keys: **Ctrl+Shift+R** repeats the last announcement. **Ctrl+Shift+M** writes a numbered marker in the log, handy
 for reporting something that wasn't read correctly.
 
-Not read yet: what each controller profile's buttons do, slider levels, the pause menu's settings, Create Champ, weight
-lifting, sparring, and the cutman minigame.
+Not read yet: what each controller profile's buttons do, slider levels, the fight totals and judges' tables as a proper
+table, instant replays, weight lifting and sparring.
 
 ## Install
 

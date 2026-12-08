@@ -103,3 +103,12 @@ void SpeakRepeat(void) {
     LeaveCriticalSection(&g_lock);
     SetEvent(g_event);
 }
+
+// for the recomp's own windows (its F1 settings): the runtime finds this export in the version.dll next to the exe
+// when the runtime last spoke through us (it echoes PC-typed characters itself)
+volatile ULONGLONG g_ext_speak_at;
+
+__declspec(dllexport) void fn2access_Speak(const char* utf8) {
+    g_ext_speak_at = GetTickCount64();
+    if (utf8 && utf8[0]) Speak(utf8);
+}

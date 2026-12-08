@@ -1,4 +1,4 @@
-// Training minigames.
+﻿// Training minigames.
 //
 // Heavy bag: the game's light tone (sound id 0x2E6E) goes through the positional sound call 0x169CE0 (thiscall:
 // id, position, volume, ...) from the bag's update at 0x1F3xx-0x1F7xx, with the bag object in esi. Just before it the
@@ -27,6 +27,11 @@ static const SoundName kNames[] = {
     {0x0CEB, "ComboDummy_Light"}, {0x2E6E, "HeavyBag_Light"}, {0x79D7, "ClockTimer"}, {0x6970, "Pass"},
     {0x42FC, "Fail"},           {0x4464, "GameStart"},     {0x0581, "GameEnd"},     {0x6E2E, "Bonus"},
     {0x07CE, "Breathing"},
+    // the corner (cutman) minigame, being looked into
+    {0x53AE, "CutToolSelect"},  {0x26F1, "CutToolUse"},    {0x0CAC, "SwellToolSelect"}, {0x045D, "TCCBeep"},
+    {0x3F66, "GloveRub"},       {0x1454, "FaceWipe"},      {0x4A24, "Whistle"},     {0x7838, "NIS_Corner"},
+    {0x0A1A, "MenuSlider"},     {0x2B0B, "FeSlider"},      {0x6243, "TrainingMeter"}, {0x597, "Chime"},
+    {0x7BD4, "MenuPopup"},      {0x0D56, "MenuSelect"},
 };
 #define ID_BAG_LIGHT 0x2E6E
 
@@ -138,6 +143,132 @@ void TrainingScore(char* out, int cap) {
 }
 
 // ---- hooks ----
+// Corner (cutman) minigame. 0x36980 reads the pad each frame for the corner object (ecx). Fields:
+//   +0x17C..+0x188 smoothed sticks (left x, y, right x, y), +0x18C state (0 pick a tool, 1 left stick choosing an
+//   area, 2 area chosen, 3/4 treating with the right stick, 5 a treatment ended), +0x198/+0x194 tool (0 swelling, A;
+//   1 cut, B), +0x13C the area the left stick points at and +0x138 the chosen one (0 none; 1 down left, 2 down right,
+//   3 up right, 4 up left; from 0x36F90).
+// The boxer's damage is a float array at [[obj+8]+0x284]+0x2C, indexed like the face morph names at 0x350F60. The
+// check at 0x38150 pairs areas 0-3 with cuts 8, 4, 2, 6 (eye cuts, over 50 still needs work) and swellings 0x24,
+// 0x23, 0x21, 0x22 (right jaw, left jaw, left eye, right eye; 0.1 or more still needs work). Area n here is taken to
+// be the game's area n+1 (unverified): seen from the cutman, so the boxer's left is to the right.
+static const struct {
+    const char* name;
+    const char* stick;
+    int cut, swell;
+} kAreas[5] = {
+    {"", "", -1, -1},
+    {"right cheek", "down left", 8, 0x24},
+    {"left cheek", "down right", 4, 0x23},
+    {"left eye", "up right", 2, 0x21},
+    {"right eye", "up left", 6, 0x22},
+};
+
+static int GuestOk(const uint8_t* p, int n) { return !IsBadReadPtr(p, n); }
+
+static int AreaDamage(uint8_t* base, uint32_t o, int area, float* cut, float* swell) {
+    *cut = *swell = 0;
+    if (area < 1 || area > 4 || !GuestOk(base + o + 8, 4)) return 0;
+    uint32_t b = *(uint32_t*)(base + o + 8);
+    if (!b || !GuestOk(base + b + 0x284, 4)) return 0;
+    uint32_t dmg = *(uint32_t*)(base + b + 0x284);
+    if (!dmg || !GuestOk(base + dmg + 0x2C, 0x40 * 4)) return 0;
+    const float* f = (const float*)(base + dmg + 0x2C);
+    *cut = f[kAreas[area].cut];
+    *swell = f[kAreas[area].swell];
+    return 1;
+}
+
+// "left cheek, swelling" / "left eye, cut and swelling" / "left eye, fine"
+static void AreaStatus(uint8_t* base, uint32_t o, int area, char* out, int cap) {
+    float cut, swell;
+    AreaDamage(base, o, area, &cut, &swell);
+    int c = cut > 50, sw = swell >= 0.1f;
+    wsprintfA(out, "%s, %s", kAreas[area].name, c && sw ? "cut and swelling" : c ? "cut" : sw ? "swelling" : "fine");
+    (void)cap;
+}
+
+// every area that still needs work, with the left stick direction for it
+static void CornerSummary(uint8_t* base, uint32_t o, char* out, int cap) {
+    out[0] = 0;
+    int n = 0;
+    for (int a = 1; a <= 4; a++) {
+        float cut, swell;
+        if (!AreaDamage(base, o, a, &cut, &swell)) continue;
+        int c = cut > 50, sw = swell >= 0.1f;
+        if (!c && !sw) continue;
+        char t[96];
+        wsprintfA(t, "%s%s %s, %s", n ? ". " : "", c && sw ? "Cut and swelling" : c ? "Cut" : "Swelling", kAreas[a].name,
+                  kAreas[a].stick);
+        if (lstrlenA(out) + lstrlenA(t) < cap) lstrcatA(out, t);
+        n++;
+    }
+    if (!n) lstrcpynA(out, "No cuts or swelling", cap);
+}
+
+static void CornerLogDamage(uint8_t* base, uint32_t o) {
+    char line[256];
+    int at = 0;
+    at += wsprintfA(line, "CORNER damage");
+    for (int a = 1; a <= 4; a++) {
+        float cut, swell;
+        AreaDamage(base, o, a, &cut, &swell);
+        at += wsprintfA(line + at, " | %d cut %d swell %d", a, (int)(cut * 100), (int)(swell * 100));
+    }
+    LogRaw(line);
+}
+
+static GuestFn g_corner_orig;
+static void CornerPadDetour(X86Regs* ctx, uint8_t* base) {
+    uint32_t o = ctx->ecx;
+    g_corner_orig(ctx, base);
+    static uint32_t last_obj, last_state = 0xFFFFFFFF, last_tool = 0xFFFFFFFF, last_area;
+    static ULONGLONG last_at, seen_at;
+    ULONGLONG now = GetTickCount64();
+    const uint8_t* p = base + o;
+    if (!GuestOk(p + 0x13C, 0x60)) return;
+    uint32_t state = *(const uint32_t*)(p + 0x18C), tool = *(const uint32_t*)(p + 0x194);
+    uint32_t area = *(const uint32_t*)(p + 0x138);
+    char say[400];
+    say[0] = 0;
+    if (o != last_obj || now - seen_at > 5000) {
+        // a new corner session: what needs treatment
+        char sum[300];
+        CornerSummary(base, o, sum, sizeof sum);
+        wsprintfA(say, "Corner. %s", sum);
+        CornerLogDamage(base, o);
+        last_area = area;
+        last_tool = tool;
+    } else if (tool != last_tool && (tool == 0 || tool == 1)) {
+        lstrcpyA(say, tool == 0 ? "Swelling tool" : "Cut tool");
+    } else if (state == 2 && area != last_area && area >= 1 && area <= 4) {
+        AreaStatus(base, o, (int)area, say, sizeof say);
+    } else if (state == 2 && last_state == 5) {
+        // a treatment just ended: how that area is now, then what is left
+        char sum[300];
+        CornerSummary(base, o, sum, sizeof sum);
+        if (area >= 1 && area <= 4) {
+            AreaStatus(base, o, (int)area, say, sizeof say);
+            lstrcatA(say, ". ");
+        }
+        lstrcatA(say, sum);
+        CornerLogDamage(base, o);
+    }
+    if (state == 2) last_area = area;
+    if (state == 0) last_area = 0;
+    seen_at = now;
+    if (say[0]) {
+        LogF("CORNER say \"%s\"", say);
+        Speak(say);
+    }
+    if (o != last_obj || state != last_state || tool != last_tool || now - last_at >= 500) {
+        const float* f = (const float*)(p + 0x17C);
+        LogF("CORNER obj=%X state=%d tool=%d area=%d/%d sticks %d %d %d %d", o, state, tool, area,
+             *(const int*)(p + 0x13C), (int)(f[0] * 100), (int)(f[1] * 100), (int)(f[2] * 100), (int)(f[3] * 100));
+        last_at = now;
+    }
+    last_obj = o, last_state = state, last_tool = tool;
+}
 static GuestFn g_play_orig, g_play2_orig, g_fmt_orig;
 
 static void PlayDetour(X86Regs* ctx, uint8_t* base) {
@@ -155,8 +286,15 @@ static void PlayDetour(X86Regs* ctx, uint8_t* base) {
             g_bag_armed = 1;
         }
         LogF("BAG light %s", area == 0 ? "head" : area == 1 ? "body" : "?");
-    } else if (name) {
-        LogF("SFX %s vol=%X ret=%06X ecx=%X esi=%X", name, st[3], ret, ctx->ecx, ctx->esi);
+    } else if (name || (ret >= 0x30000 && ret < 0x3A000)) {
+        if (!name) name = "?";
+        float pos[3] = {0, 0, 0};
+        if (st[2] && st[2] < 0x10000000) {
+            const float* p = (const float*)(base + st[2]);
+            pos[0] = p[0], pos[1] = p[1], pos[2] = p[2];
+        }
+        LogF("SFX %s id=%X vol=%X ret=%06X ecx=%X esi=%X pos=%d,%d,%d", name, id, st[3], ret, ctx->ecx, ctx->esi, (int)(pos[0] * 100),
+             (int)(pos[1] * 100), (int)(pos[2] * 100));
     }
     g_play_orig(ctx, base);
 }
@@ -188,8 +326,9 @@ static void Play2Detour(X86Regs* ctx, uint8_t* base) {
     uint32_t id = st[1] & 0xFFFF;
     const char* name = SoundName_(id);
     if (id == 0x0CEB && g_light_orig) st[3] = 0;  // the dummy light: our tone for its target plays instead
+    if (!name && st[0] >= 0x30000 && st[0] < 0x3A000) name = "?";
     if (name && id != ID_BAG_LIGHT) {
-        LogF("SFX2 %s ret=%06X a=%X,%X,%X ecx=%X esi=%X edi=%X ebx=%X ebp=%X", name, st[0], st[2], st[3], st[4], ctx->ecx,
+        LogF("SFX2 %s id=%X ret=%06X a=%X,%X,%X ecx=%X esi=%X edi=%X ebx=%X ebp=%X", name, id, st[0], st[2], st[3], st[4], ctx->ecx,
              ctx->esi, ctx->edi, ctx->ebx, ctx->ebp);
     }
     g_play2_orig(ctx, base);
@@ -233,7 +372,8 @@ static void FormatDetour(X86Regs* ctx, uint8_t* base) {
         static char text[2048];
         Clean(w, text, sizeof text);
         LogF("TRAINING TEXT (ret %06X) \"%s\"", ret, text);
-        if (text[0]) MenuOnGameItem(text);
+        // the task counter ("/05", built at 0xFFAF9) is not part of the instructions
+        if (text[0] && text[0] != '/') MenuOnGameItem(text);
     }
 }
 
@@ -257,4 +397,5 @@ void SoundHooksInstall(HMODULE game) {
     g_play_orig = Hook(game, "__imp__sub_00169CE0", (void*)PlayDetour, "PlaySound3D");
     g_play2_orig = Hook(game, "__imp__sub_00187530", (void*)Play2Detour, "PlaySound");
     g_fmt_orig = Hook(game, "__imp__sub_00198450", (void*)FormatDetour, "FormatText");
+    g_corner_orig = Hook(game, "__imp__sub_00036980", (void*)CornerPadDetour, "CornerPad");
 }

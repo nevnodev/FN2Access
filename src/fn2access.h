@@ -41,3 +41,8 @@ void MenuOnText(const char* id, const char* text);
 void MenuTick(void);
 void MenuOnGameTitle(const char* text);
 void MenuOnGameItem(const char* text);
+// post-fight tables: reads a finished burst of numbers (called with MenuTick)
+void PostTick(void);
+
+// GetTickCount64 of the runtime's last fn2access_Speak call
+extern volatile ULONGLONG g_ext_speak_at;

@@ -132,6 +132,7 @@ static DWORD WINAPI Watcher(void* unused) {
         m_down = m_now;
         r_down = r_now;
         MenuTick();
+        PostTick();
         SoundTick();
         Sleep(30);
     }
